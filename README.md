@@ -14,6 +14,9 @@ Disclaimer: This works for me — that's the entire guarantee. Built with AI in 
 > writes the live device and is confirmed against it; the full API is documented in
 > [`docs/api/`](docs/api/README.md).
 >
+> **Install:** a one-paste `.deb` install for Debian and Ubuntu, plus Homebrew and
+> `go install`, is in [Quick start](#quick-start).
+>
 ---
 
 ## The problem
@@ -239,6 +242,33 @@ in [`GL_INET_4X_API_DOCUMENTATION.md`](GL_INET_4X_API_DOCUMENTATION.md).
 
 ## Quick start
 
+**Install on Debian or Ubuntu (amd64 or arm64).** Paste this into a terminal. It finds the
+newest release, downloads the `.deb` for your architecture into `/tmp`, and installs it
+with apt:
+
+```bash
+ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/gherlein/gogl/releases/latest | sed 's|.*/v||') &&
+deb=/tmp/gogl_${ver}_linux_$(dpkg --print-architecture).deb &&
+curl -fL -o "$deb" "https://github.com/gherlein/gogl/releases/download/v${ver}/$(basename "$deb")" &&
+sudo apt install "$deb" &&
+gogl --version
+```
+
+- **Upgrade:** run the same command again. There is no apt repository, so `apt upgrade`
+  will not find new versions.
+- **Pin a version:** replace the first line with `ver=0.2.0 &&`.
+- **Remove:** `sudo apt remove gogl`.
+- **What it installs:** `gogl` in `/usr/bin`, plus this README and the license in
+  `/usr/share/doc/gogl/`. The binary is static, so the package has no dependencies.
+- **From a checkout:** `make deb` builds the same packages into `dist/`, then
+  `sudo apt install ./dist/gogl_*_linux_$(dpkg --print-architecture).deb`. They are
+  versioned `X.Y.Z~SNAPSHOT-<commit>`, so a real release always upgrades over them.
+
+`.deb` packages start with release 0.2.0; earlier releases have none. The `&&` chain stops
+at the first failure, so apt never runs against a missing download. apt needs a path to the
+file (the `$deb` above, or `./name.deb`): given a bare name it searches its repositories
+instead.
+
 **Install with Homebrew.** Trust the tap first — Homebrew refuses to load
 formulae from an untrusted third-party tap — then install:
 
@@ -249,24 +279,6 @@ brew install gogl
 ```
 
 The Homebrew install is tested only on Linux.
-
-**Install on Debian and Ubuntu.** Each release from 0.2.0 on publishes `.deb` packages for
-amd64 and arm64. This installs, or upgrades to, the newest one:
-
-```bash
-arch=$(dpkg --print-architecture)   # amd64 or arm64
-ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/gherlein/gogl/releases/latest | sed 's|.*/v||')
-cd /tmp &&
-  curl -fLO https://github.com/gherlein/gogl/releases/download/v${ver}/gogl_${ver}_linux_${arch}.deb &&
-  sudo apt install ./gogl_${ver}_linux_${arch}.deb
-```
-
-It puts `gogl` in `/usr/bin` and this README and the license in `/usr/share/doc/gogl/`.
-There is no apt repository, so run the same lines again to upgrade; `sudo apt remove gogl`
-removes it. The `./` matters: without it apt looks for a package by that name in its
-repositories instead of reading the file. `make deb` builds the same packages from a
-checkout into `dist/`, versioned `X.Y.Z~SNAPSHOT-<commit>` so a real release always
-upgrades over them.
 
 If more than one copy is installed (apt, brew, `~/go/bin`, `~/.local/bin`), check which one
 runs with `type -a gogl`, and `gogl --version` to see its version and revision.
