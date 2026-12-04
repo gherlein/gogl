@@ -1,5 +1,5 @@
 ---
-name: using-gogl
+name: gogl-cli
 description: >-
   Use when driving the gogl CLI to manage a GL.iNet 4.x travel router (verified
   on the GL-SFT1200 "Opal", firmware 4.3.x) over its JSON-RPC API. Triggers on -

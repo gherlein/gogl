@@ -10,7 +10,7 @@ import (
 	"testing/fstest"
 )
 
-const skillName = "using-gogl"
+const skillName = "gogl-cli"
 
 // fakeSkill builds an in-memory stand-in for the embedded skill FS: a top-level
 // directory named skillName holding SKILL.md with the given body.
@@ -234,7 +234,7 @@ func TestInstallIntoOverrideStore(t *testing.T) {
 }
 
 func TestSkillMarkdownReturnsExactBytes(t *testing.T) {
-	body := "---\nname: using-gogl\n---\nbody text\n"
+	body := "---\nname: gogl-cli\n---\nbody text\n"
 	got, err := SkillMarkdown(fakeSkill(body), skillName)
 	if err != nil {
 		t.Fatalf("SkillMarkdown: %v", err)

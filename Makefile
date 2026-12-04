@@ -21,6 +21,8 @@ LEGACY_INSTALL_DIR := $(HOME)/bin
 GOCMD ?= go
 # goreleaser is pinned so every release is built the same way.
 GORELEASER_VERSION := v2.18.3
+# Releases are tagged and pushed from this branch only.
+RELEASE_BRANCH := main
 # version/VERSION is the single source of truth: embedded in the binary
 # (--version) and checked against the release tag.
 TOOL_VERSION = $(shell cat version/VERSION)
@@ -73,16 +75,30 @@ snapshot: prereqs
 deb: snapshot
 	ls -l dist/*.deb
 
-# Only from a clean checkout whose HEAD carries the vX.Y.Z tag matching
-# version/VERSION, which is what --version reports. The token publishes the
-# release and opens the formula pull request on gherlein/homebrew-tap. It comes
-# from GITHUB_TOKEN if set, else from gh auth token, so a logged-in gh is all a
-# release needs; HOMEBREW_TAP_TOKEN overrides it for the tap only. The recipe is
-# silent (@) so the token never reaches make's output.
+# The whole release from a clean, up-to-date $(RELEASE_BRANCH) checkout: tags HEAD
+# v<version/VERSION> (reusing that tag only if it already points at HEAD),
+# pushes the branch and the tag, then publishes with goreleaser. The version
+# is not bumped here: set version/VERSION and commit first. The token
+# publishes the release and pushes the formula to gherlein/homebrew-tap. It
+# comes from GITHUB_TOKEN if set, else from gh auth token, so a logged-in gh
+# is all a release needs; HOMEBREW_TAP_TOKEN overrides it for the tap push
+# only. The token lines are silent (@) so it never reaches make's output.
 release: prereqs
-	@git tag --points-at HEAD | grep -qx "v$(TOOL_VERSION)" || { \
-		echo "HEAD must be tagged v$(TOOL_VERSION) (version/VERSION)"; exit 1; \
-	}
+	@test -z "$$(git status --porcelain)" || { echo "working tree is not clean: commit or stash first"; exit 1; }
+	@test "$$(git rev-parse --abbrev-ref HEAD)" = "$(RELEASE_BRANCH)" || { echo "releases are made from $(RELEASE_BRANCH); switch to it first"; exit 1; }
+	git fetch --quiet --tags origin $(RELEASE_BRANCH)
+	@git merge-base --is-ancestor origin/$(RELEASE_BRANCH) HEAD || { echo "HEAD is behind origin/$(RELEASE_BRANCH): pull first"; exit 1; }
+	@tag=v$(TOOL_VERSION); \
+	if git rev-parse --quiet --verify "refs/tags/$$tag" >/dev/null; then \
+		test "$$(git rev-list -n 1 "$$tag")" = "$$(git rev-parse HEAD)" || { \
+			echo "tag $$tag already exists on another commit: bump version/VERSION"; exit 1; \
+		}; \
+		echo "tag $$tag already points at HEAD"; \
+	else \
+		echo git tag -a "$$tag" -m "gogl $(TOOL_VERSION)"; \
+		git tag -a "$$tag" -m "gogl $(TOOL_VERSION)"; \
+	fi
+	git push origin $(RELEASE_BRANCH) v$(TOOL_VERSION)
 	@token="$${GITHUB_TOKEN:-$$(gh auth token)}"; \
 	test -n "$$token" || { echo 'no GitHub token: run gh auth login, or set GITHUB_TOKEN'; exit 1; }; \
 	echo goreleaser release --clean; \
@@ -189,7 +205,7 @@ help:
 	@echo "  prereqs       Install goreleaser if missing"
 	@echo "  snapshot      Build every release artifact into dist/, publish nothing"
 	@echo "  deb           Build the .deb packages into dist/ (via snapshot)"
-	@echo "  release       Publish vX.Y.Z (HEAD must carry the tag matching version/VERSION)"
+	@echo "  release       Tag HEAD vX.Y.Z from version/VERSION, push main + tag, publish"
 	@echo ""
 	@echo "Example targets:"
 	@echo "  examples        Build all examples to bin/"

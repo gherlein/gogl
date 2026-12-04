@@ -12,10 +12,10 @@ import "embed"
 
 // Name is the carried skill's name. It equals the embedded directory name and the
 // frontmatter name, as the skill-directory contract requires.
-const Name = "using-gogl"
+const Name = "gogl-cli"
 
 // FS holds the whole skill directory. The all: prefix is required so bundled dotfiles,
 // which a plain embed would skip, travel with it.
 //
-//go:embed all:using-gogl
+//go:embed all:gogl-cli
 var FS embed.FS

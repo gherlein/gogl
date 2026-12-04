@@ -835,17 +835,20 @@ make prereqs      # installs goreleaser if missing
 make snapshot     # builds everything into dist/ and publishes nothing
 ```
 
-To release, set `version/VERSION` to the new `X.Y.Z`, commit and push, then tag that commit
-with the same version and run the release:
+To release, set `version/VERSION` to the new `X.Y.Z`, commit, and run the release. It does
+the rest: tags HEAD `vX.Y.Z`, pushes `main` and the tag, and publishes.
 
 ```bash
-git tag -a vX.Y.Z -m "gogl X.Y.Z"
-git push origin vX.Y.Z
+echo X.Y.Z > version/VERSION
+make run-tests && make snapshot
+git commit -am "release X.Y.Z"
 make release
 ```
 
-`make release` refuses to run unless HEAD carries the `v` tag matching `version/VERSION`. It
-uses `GITHUB_TOKEN` if set, otherwise `gh auth token`, so a logged-in `gh` is enough
+`make release` refuses, changing nothing, when the working tree is not clean, the branch is
+not `main`, `main` is behind `origin/main`, or `vX.Y.Z` already exists on another commit
+(bump `version/VERSION`). A tag already at HEAD is reused, so it can be rerun after a failure
+that happened before publishing. It uses `GITHUB_TOKEN` if set, otherwise `gh auth token`, so a logged-in `gh` is enough
 (`HOMEBREW_TAP_TOKEN`, if set, is used for the tap only). `gh auth token` itself returns
 `GH_TOKEN` or `GITHUB_TOKEN` when either is set in the shell, so a stale one there gives
 `401 Bad credentials`: unset it and run again. If the GitHub release is created but the
