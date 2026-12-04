@@ -18,9 +18,11 @@ func newInstallSkillCommand() *cobra.Command {
 		Long: `Install gogl's embedded agent skill into the canonical skills store.
 
 gogl carries, inside this binary, the one skill that teaches an AI agent how to drive
-it. This writes that skill into the agent-neutral store at $XDG_DATA_HOME/skills/
-(default ~/.local/share/skills/), as a single directory named for the skill. A fan-out
-tool such as sm then mirrors it into each agent's own skills directory.
+it. This writes that skill into the agent-neutral store, as a single directory named
+for the skill. The store is $SM_DEFAULT_STORE_DIR when set (a leading ~/ is expanded;
+empty or relative is an error), otherwise $XDG_DATA_HOME/skills/ (default
+~/.local/share/skills/). A fan-out tool such as sm then mirrors it into each agent's
+own skills directory.
 
 It needs no configuration and reaches no router: a freshly obtained binary can install
 its skill before it is set up for anything else.
@@ -31,7 +33,8 @@ A differing skill of the same name is left untouched and the command is refused 
 Exit status:
   0  installed, replaced, or already up to date
   3  refused: a different skill of that name exists and --force was not given
-  1  failure: the store could not be resolved or written`,
+  1  failure: the store could not be resolved or written (including a bad
+     SM_DEFAULT_STORE_DIR)`,
 
 		Args:          wrapArgsError(cobra.NoArgs),
 		SilenceErrors: true,

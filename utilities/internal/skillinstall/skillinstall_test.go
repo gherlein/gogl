@@ -20,9 +20,21 @@ func fakeSkill(body string) fs.FS {
 	}
 }
 
+// clearOverride unsets SM_DEFAULT_STORE_DIR for the test, restoring it afterwards, so a
+// value in the developer's environment cannot redirect the XDG-based tests.
+func clearOverride(t *testing.T) {
+	t.Helper()
+	// t.Setenv registers the restore; the unset then removes it for this test.
+	t.Setenv(storeOverrideEnv, "")
+	if err := os.Unsetenv(storeOverrideEnv); err != nil {
+		t.Fatalf("unset %s: %v", storeOverrideEnv, err)
+	}
+}
+
 // storeIn points XDG_DATA_HOME at a fresh temp dir and returns the store path.
 func storeIn(t *testing.T) string {
 	t.Helper()
+	clearOverride(t)
 	dataHome := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	return filepath.Join(dataHome, storeDirName)
@@ -128,6 +140,7 @@ func TestInstallSweepsLeftoverStage(t *testing.T) {
 }
 
 func TestDefaultStoreHonorsXDG(t *testing.T) {
+	clearOverride(t)
 	abs := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", abs)
 	got, err := DefaultStore()
@@ -140,6 +153,7 @@ func TestDefaultStoreHonorsXDG(t *testing.T) {
 }
 
 func TestDefaultStoreIgnoresRelativeXDG(t *testing.T) {
+	clearOverride(t)
 	t.Setenv("XDG_DATA_HOME", "relative/path")
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -151,6 +165,71 @@ func TestDefaultStoreIgnoresRelativeXDG(t *testing.T) {
 	}
 	if want := filepath.Join(home, dataSubpath, storeDirName); got != want {
 		t.Fatalf("DefaultStore = %q, want %q", got, want)
+	}
+}
+
+func TestDefaultStoreOverrideAbsoluteWinsOverXDG(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	override := t.TempDir()
+	t.Setenv(storeOverrideEnv, override)
+	got, err := DefaultStore()
+	if err != nil {
+		t.Fatalf("DefaultStore: %v", err)
+	}
+	if got != override {
+		t.Fatalf("DefaultStore = %q, want %q", got, override)
+	}
+}
+
+func TestDefaultStoreOverrideExpandsTilde(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("no home dir: %v", err)
+	}
+	cases := map[string]string{
+		"~":             home,
+		"~/team/skills": filepath.Join(home, "team", "skills"),
+	}
+	for value, want := range cases {
+		t.Setenv(storeOverrideEnv, value)
+		got, err := DefaultStore()
+		if err != nil {
+			t.Fatalf("DefaultStore(%q): %v", value, err)
+		}
+		if got != want {
+			t.Fatalf("DefaultStore(%q) = %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestDefaultStoreOverrideInvalidIsErrorWithoutFallback(t *testing.T) {
+	for _, value := range []string{"", "relative/skills", "~user/skills"} {
+		dataHome := t.TempDir()
+		t.Setenv("XDG_DATA_HOME", dataHome)
+		t.Setenv(storeOverrideEnv, value)
+		if got, err := DefaultStore(); err == nil {
+			t.Fatalf("DefaultStore(%q) = %q, want error", value, got)
+		}
+		var stdout bytes.Buffer
+		if err := Install(fakeSkill("body"), skillName, false, &stdout); err == nil {
+			t.Fatalf("Install with %s=%q succeeded, want error", storeOverrideEnv, value)
+		}
+		if _, err := os.Stat(filepath.Join(dataHome, storeDirName)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("Install with %s=%q fell back to XDG store (stat err %v)", storeOverrideEnv, value, err)
+		}
+	}
+}
+
+func TestInstallIntoOverrideStore(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	store := filepath.Join(t.TempDir(), "store")
+	t.Setenv(storeOverrideEnv, store)
+	var stdout bytes.Buffer
+	if err := Install(fakeSkill("override body"), skillName, false, &stdout); err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	if got := readInstalled(t, store); got != "override body" {
+		t.Fatalf("installed SKILL.md = %q, want %q", got, "override body")
 	}
 }
 

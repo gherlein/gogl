@@ -1,4 +1,4 @@
-.PHONY: all build test run-tests lint clean coverage examples examples-clean examples-test utilities utilities-clean install uninstall check-docs hil-test api-docs help
+.PHONY: all build test run-tests lint prereqs snapshot deb release clean coverage examples examples-clean examples-test utilities utilities-clean install uninstall check-docs hil-test api-docs help
 
 # The single `gogl` binary. The four earlier utilities became importable packages under
 # utilities/internal/ -- reservations, netcfg, clients, profile -- so their logic and
@@ -18,10 +18,12 @@ INSTALL_DIR ?= $(HOME)/.local/bin
 # binary shadowing a fresh one cost real debugging time twice.
 LEGACY_INSTALL_DIR := $(HOME)/bin
 
-# Build stamp. Prefers a git tag, falls back to a short revision, then to nothing --
-# in which case the binary reports the toolchain's own VCS stamp.
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null)
-LDFLAGS := -X github.com/gherlein/gogl/utilities/internal/conn.Version=$(VERSION)
+GOCMD ?= go
+# goreleaser is pinned so every release is built the same way.
+GORELEASER_VERSION := v2.18.3
+# version/VERSION is the single source of truth: embedded in the binary
+# (--version) and checked against the release tag.
+TOOL_VERSION = $(shell cat version/VERSION)
 
 .DEFAULT_GOAL := help
 
@@ -43,11 +45,48 @@ lint:
 
 clean: examples-clean utilities-clean
 	go clean ./...
-	rm -rf coverage.out coverage.html
+	rm -rf coverage.out coverage.html dist
 
 coverage:
 	go test -coverprofile=coverage.out ./...
 	go tool cover -html=coverage.out -o coverage.html
+
+# === Release ===
+
+# Installs goreleaser if it is missing. go is a base toolchain that needs a
+# system-level choice (go.dev), so it is checked, not installed.
+prereqs:
+	@command -v $(GOCMD) >/dev/null || { echo "$(GOCMD) is required and not installed"; exit 1; }
+	@command -v goreleaser >/dev/null || { \
+		echo $(GOCMD) install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION); \
+		$(GOCMD) install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION) || exit 1; \
+		gobin=$$($(GOCMD) env GOBIN); gobin=$${gobin:-$$($(GOCMD) env GOPATH)/bin}; \
+		command -v goreleaser >/dev/null || { echo "goreleaser installed to $$gobin, which is not on PATH"; exit 1; }; \
+	}
+
+# Everything a release would publish, built into dist/ from the working tree
+# (.goreleaser.yaml). A snapshot takes no version from git, so version/VERSION
+# is passed in.
+snapshot: prereqs
+	TOOL_VERSION=$(TOOL_VERSION) goreleaser release --snapshot --clean
+
+deb: snapshot
+	ls -l dist/*.deb
+
+# Only from a clean checkout whose HEAD carries the vX.Y.Z tag matching
+# version/VERSION, which is what --version reports. The token publishes the
+# release and opens the formula pull request on gherlein/homebrew-tap. It comes
+# from GITHUB_TOKEN if set, else from gh auth token, so a logged-in gh is all a
+# release needs; HOMEBREW_TAP_TOKEN overrides it for the tap only. The recipe is
+# silent (@) so the token never reaches make's output.
+release: prereqs
+	@git tag --points-at HEAD | grep -qx "v$(TOOL_VERSION)" || { \
+		echo "HEAD must be tagged v$(TOOL_VERSION) (version/VERSION)"; exit 1; \
+	}
+	@token="$${GITHUB_TOKEN:-$$(gh auth token)}"; \
+	test -n "$$token" || { echo 'no GitHub token: run gh auth login, or set GITHUB_TOKEN'; exit 1; }; \
+	echo goreleaser release --clean; \
+	GITHUB_TOKEN="$$token" HOMEBREW_TAP_TOKEN="$${HOMEBREW_TAP_TOKEN:-$$token}" goreleaser release --clean
 
 # === Examples ===
 
@@ -81,7 +120,7 @@ utilities:
 	else \
 		for util in $(UTILITIES); do \
 			echo "Building $$util..."; \
-			go build -ldflags "$(LDFLAGS)" -o bin/$$util ./utilities/$$util; \
+			go build -o bin/$$util ./utilities/$$util; \
 		done; \
 		echo "All utilities built in bin/"; \
 	fi
@@ -145,6 +184,12 @@ help:
 	@echo "  lint          Run linter"
 	@echo "  clean         Clean all build artifacts"
 	@echo "  coverage      Generate coverage report"
+	@echo ""
+	@echo "Release targets:"
+	@echo "  prereqs       Install goreleaser if missing"
+	@echo "  snapshot      Build every release artifact into dist/, publish nothing"
+	@echo "  deb           Build the .deb packages into dist/ (via snapshot)"
+	@echo "  release       Publish vX.Y.Z (HEAD must carry the tag matching version/VERSION)"
 	@echo ""
 	@echo "Example targets:"
 	@echo "  examples        Build all examples to bin/"

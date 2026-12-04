@@ -105,3 +105,6 @@ discovery/captures/
 
 # GoReleaser build output
 /dist/
+
+# Downloaded or built Debian packages; a later `git add -A` must not commit them
+*.deb

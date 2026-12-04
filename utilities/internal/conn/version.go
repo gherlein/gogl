@@ -4,20 +4,22 @@ import (
 	"fmt"
 	"io"
 	"runtime/debug"
+
+	"github.com/gherlein/gogl/version"
 )
 
-// Version is stamped at build time with -ldflags "-X ...conn.Version=v1.2.3".
+// Version is the release version, embedded from version/VERSION so that make, a
+// module install and GoReleaser all report the same X.Y.Z without ldflags.
 //
 // It exists because two separate confusions this week came from a stale binary in
 // ~/bin shadowing a fresh one in ./bin, each diagnosed by comparing `strings` output
 // against source. One command should answer "which build am I running".
-var Version = ""
+var Version = version.Version
 
 // PrintVersion writes the build identity.
 //
-// Falls back to the module's VCS stamp, which the Go toolchain embeds automatically for
-// builds from a repository. That covers `go install` and `go build` without -ldflags,
-// which is how most people will get this.
+// The revision comes from the VCS stamp the Go toolchain embeds in builds from a
+// repository. If Version is empty, the module version from build info is used instead.
 func PrintVersion(w io.Writer, program string) {
 	version := Version
 	revision, modified := "", false

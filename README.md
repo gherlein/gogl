@@ -250,6 +250,27 @@ brew install gogl
 
 The Homebrew install is tested only on Linux.
 
+**Install on Debian and Ubuntu.** Each release from 0.2.0 on publishes `.deb` packages for
+amd64 and arm64. This installs, or upgrades to, the newest one:
+
+```bash
+arch=$(dpkg --print-architecture)   # amd64 or arm64
+ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/gherlein/gogl/releases/latest | sed 's|.*/v||')
+cd /tmp &&
+  curl -fLO https://github.com/gherlein/gogl/releases/download/v${ver}/gogl_${ver}_linux_${arch}.deb &&
+  sudo apt install ./gogl_${ver}_linux_${arch}.deb
+```
+
+It puts `gogl` in `/usr/bin` and this README and the license in `/usr/share/doc/gogl/`.
+There is no apt repository, so run the same lines again to upgrade; `sudo apt remove gogl`
+removes it. The `./` matters: without it apt looks for a package by that name in its
+repositories instead of reading the file. `make deb` builds the same packages from a
+checkout into `dist/`, versioned `X.Y.Z~SNAPSHOT-<commit>` so a real release always
+upgrades over them.
+
+If more than one copy is installed (apt, brew, `~/go/bin`, `~/.local/bin`), check which one
+runs with `type -a gogl`, and `gogl --version` to see its version and revision.
+
 **Quick install for Go users.** To install just the `gogl` binary, with no checkout, run:
 
 ```bash
@@ -784,7 +805,40 @@ make uninstall  # remove it, including from the legacy ~/bin
 make check-docs # verify documented flags and links against the built binary
 make hil-test   # hardware-in-the-loop test: writes to a real router, then restores it
 make all        # lint, test, build
+make snapshot   # build every release artifact into dist/, publish nothing
+make deb        # just the .deb packages, via snapshot
+make release    # publish vX.Y.Z (see Releasing)
 ```
+
+### Releasing
+
+Releases are built by [GoReleaser](https://goreleaser.com) from `.goreleaser.yaml`: static
+binaries, one `.tar.gz` per platform, `.deb` packages for Linux amd64 and arm64, checksums,
+and a Homebrew formula opened as a pull request on
+[gherlein/homebrew-tap](https://github.com/gherlein/homebrew-tap). `version/VERSION` is the
+single source of truth for the version: it is embedded in the binary (`gogl --version`).
+
+```bash
+make prereqs      # installs goreleaser if missing
+make snapshot     # builds everything into dist/ and publishes nothing
+```
+
+To release, set `version/VERSION` to the new `X.Y.Z`, commit and push, then tag that commit
+with the same version and run the release:
+
+```bash
+git tag -a vX.Y.Z -m "gogl X.Y.Z"
+git push origin vX.Y.Z
+make release
+```
+
+`make release` refuses to run unless HEAD carries the `v` tag matching `version/VERSION`. It
+uses `GITHUB_TOKEN` if set, otherwise `gh auth token`, so a logged-in `gh` is enough
+(`HOMEBREW_TAP_TOKEN`, if set, is used for the tap only). `gh auth token` itself returns
+`GH_TOKEN` or `GITHUB_TOKEN` when either is set in the shell, so a stale one there gives
+`401 Bad credentials`: unset it and run again. If the GitHub release is created but the
+formula step fails, do not run the release again; open a pull request to the tap with
+`dist/homebrew/Formula/gogl.rb` instead.
 
 ## How authentication works
 

@@ -41,10 +41,24 @@ const (
 // to overwrite -- from a store it could not write at all.
 var ErrConflict = errors.New("skill already present and differs")
 
-// DefaultStore returns $XDG_DATA_HOME/skills, falling back to ~/.local/share/skills
-// when XDG_DATA_HOME is unset, empty, or relative (the XDG spec requires an absolute
-// path, so a relative one is ignored rather than honored).
+// storeOverrideEnv names the variable that, when set, replaces the XDG-derived store
+// entirely. It is the same variable sm and ms honor, so every producer writes to the
+// one store the fan-out tool reads.
+const storeOverrideEnv = "SM_DEFAULT_STORE_DIR"
+
+// DefaultStore resolves the store in the order the skill self-installation contract
+// requires:
+//
+//  1. $SM_DEFAULT_STORE_DIR when set. A leading "~/" (or exactly "~") becomes the home
+//     directory; nothing else is expanded. Set but empty, or relative, is an error and
+//     never falls back, so a mistyped override cannot silently install elsewhere.
+//  2. $XDG_DATA_HOME/skills when XDG_DATA_HOME is set, non-empty and absolute (the XDG
+//     spec requires an absolute path, so a relative one is ignored rather than honored).
+//  3. ~/.local/share/skills.
 func DefaultStore() (string, error) {
+	if override, ok := os.LookupEnv(storeOverrideEnv); ok {
+		return resolveOverride(override)
+	}
 	dataHome := os.Getenv("XDG_DATA_HOME")
 	if dataHome == "" || !filepath.IsAbs(dataHome) {
 		home, err := os.UserHomeDir()
@@ -54,6 +68,24 @@ func DefaultStore() (string, error) {
 		dataHome = filepath.Join(home, dataSubpath)
 	}
 	return filepath.Join(dataHome, storeDirName), nil
+}
+
+// resolveOverride validates and expands a set $SM_DEFAULT_STORE_DIR value.
+func resolveOverride(override string) (string, error) {
+	if override == "" {
+		return "", fmt.Errorf("%s is set but empty", storeOverrideEnv)
+	}
+	if override == "~" || strings.HasPrefix(override, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home directory for %s: %w", storeOverrideEnv, err)
+		}
+		override = filepath.Join(home, strings.TrimPrefix(override, "~"))
+	}
+	if !filepath.IsAbs(override) {
+		return "", fmt.Errorf("%s=%q is not an absolute path", storeOverrideEnv, override)
+	}
+	return filepath.Clean(override), nil
 }
 
 // SkillMarkdown returns the exact, unmodified bytes of the carried skill's SKILL.md,

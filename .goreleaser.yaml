@@ -1,3 +1,5 @@
+# GoReleaser v2 configuration. Rehearse a release with `make snapshot` (builds
+# everything into dist/ and publishes nothing); publish with `make release`.
 version: 2
 
 # NOTE: `goreleaser check` reports `brews` as deprecated in favour of `homebrew_casks`.
@@ -18,21 +20,68 @@ builds:
     goarch:
       - amd64
       - arm64
+    # The version is embedded from version/VERSION, so no -X stamp is needed.
     ldflags:
-      - -s -w -X github.com/gherlein/gogl/utilities/internal/conn.Version={{ .Version }}
+      - -s -w
 
 archives:
-  - formats:
+  - id: gogl
+    ids: [gogl]
+    formats:
       - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
+      - LICENSE
 
 checksum:
   name_template: "checksums.txt"
 
+# A release takes its version from the vX.Y.Z tag at HEAD. A snapshot would take
+# it from the nearest tag, so `make snapshot` passes version/VERSION in
+# TOOL_VERSION instead; a Debian version must start with a digit.
+snapshot:
+  version_template: "{{ .Env.TOOL_VERSION }}-SNAPSHOT-{{ .ShortCommit }}"
+
+# CGO is off, so the binary is static and the package declares no library
+# dependencies: it installs on any Debian or Ubuntu of its architecture.
+nfpms:
+  - id: gogl
+    ids: [gogl]
+    package_name: gogl
+    maintainer: "Greg Herlein <gherlein@herlein.com>"
+    homepage: "https://github.com/gherlein/gogl"
+    # First line is the Debian short description; the rest is the long one.
+    description: |-
+      Command-line control of GL.iNet 4.x travel routers
+      gogl manages a GL.iNet 4.x router's LAN addressing, DHCP reservations,
+      local DNS names, radios and wireless interfaces, and connected clients
+      over the router's JSON-RPC API, and captures or applies a whole-network
+      profile.
+    license: "MIT"
+    section: net
+    priority: optional
+    formats:
+      - deb
+    bindir: /usr/bin
+    # The checkout's modes vary (0664 under a group-writable umask); packaged
+    # docs are 0644.
+    contents:
+      - src: README.md
+        dst: /usr/share/doc/gogl/README.md
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/doc/gogl/copyright
+        file_info:
+          mode: 0644
+
+changelog:
+  sort: asc
+
 brews:
   - name: gogl
+    ids: [gogl]
     # Publish to Formula/, the tap's convention; the default places the formula at the
     # repository root, where modern Homebrew does not look, so `brew install` fails.
     directory: Formula
@@ -48,6 +97,9 @@ brews:
           branch: main
     homepage: "https://github.com/gherlein/gogl"
     description: "Manage GL.iNet 4.x travel routers over their JSON-RPC API"
-    # Confirms the installed binary runs; `gogl -h` prints help and exits 0.
+    license: "MIT"
+    # `gogl --version` prints "gogl X.Y.Z (<revision>)", so match rather than compare.
     test: |
-      system "#{bin}/gogl", "-h"
+      assert_match version.to_s, shell_output("#{bin}/gogl --version")
+    install: |
+      bin.install "gogl"
